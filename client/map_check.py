@@ -2,19 +2,23 @@ import hazelcast
 
 MAP_NAME = "demo-map"
 
+
 def main():
     client = hazelcast.HazelcastClient(
         cluster_name="dev",
-        cluster_members=["127.0.0.1:5701", "127.0.0.1:5702", "127.:contentReference[oaicite:13]{index=13}lient.get_map(MAP_NAME).blocking()
+        cluster_members=["hz1:5701", "hz2:5701", "hz3:5701"],
+    )
 
-    missing = 0
-    for k in range(0, 1001):
-        v = m.get(k)
-        if v is None:
-            missing += 1
+    m = client.get_map(MAP_NAME).blocking()
 
-    print(f"[map_check] missing={missing} out of 1001 keys in '{MAP_NAME}'")
+    missing = [k for k in range(1001) if m.get(k) is None]
+
+    print(f"Missing keys: {len(missing)}")
+    if missing:
+        print("First missing keys:", missing[:20])
+
     client.shutdown()
+
 
 if __name__ == "__main__":
     main()

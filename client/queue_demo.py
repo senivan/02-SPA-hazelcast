@@ -1,53 +1,89 @@
-import time
 import multiprocessing as mp
 import hazelcast
 
-QNAME = "bounded-q"
+QUEUE_NAME = "bounded-q"
+STOP = -1
+
+
+def make_client():
+    return hazelcast.HazelcastClient(
+        cluster_name="dev",
+        cluster_members=["hz1:5701", "hz2:5701", "hz3:5701"],
+    )
+
+
+def clear_queue():
+    client = make_client()
+    q = client.get_queue(QUEUE_NAME).blocking()
+
+    while True:
+        item = q.poll()
+        if item is None:
+            break
+
+    client.shutdown()
+
 
 def producer():
-    client = hazelcast.HazelcastClient(cluster_name="dev", cluster_members=["127.0.0.1:5701"])
-    q = client.get_queue(QNAME).blocking()
+    client = make_client()
+    q = client.get_queue(QUEUE_NAME).blocking()
 
     for i in range(1, 101):
         q.put(i)
-        print(f"[producer] put {i}")
+        print(f"[producer] put {i}", flush=True)
+
+    q.put(STOP)
+    q.put(STOP)
+
     client.shutdown()
+
 
 def consumer(name: str):
-    client = hazelcast.HazelcastClient(cluster_name="dev", cluster_members=["127.0.:contentReference[oaicite:29]{index=29}t_queue(QNAME).blocking()
+    client = make_client()
+    q = client.get_queue(QUEUE_NAME).blocking()
 
     while True:
-        item :contentReference[oaicite:30]{index=30} item is available
-        print(f"[consumer-{name}] got {it:contentReference[oaicite:31]{index=31}
-      :contentReference[oaicite:32]{index=32}break
+        item = q.take()
+        if item == STOP:
+            print(f"[consumer {name}] stop", flush=True)
+            break
+        print(f"[consumer {name}] got {item}", flush=True)
+
     client.shutdown()
 
-def fill_without_consumers():
-    client = hazelcast.HazelcastClient(cl:contentReference[oaicite:33]{index=33}mbers=["127.0.0.1:5701"])
-    q = client.get_queue(QNAME).blocking()
 
-    for i in range(1, 50):
+def queue_full_demo():
+    client = make_client()
+    q = client.get_queue(QUEUE_NAME).blocking()
+
+    print("\nQueue full demo:", flush=True)
+    for i in range(1, 21):
         ok = q.offer(i)
-        print(f"[no-consumers] offer {i} -> {ok}")
+        print(f"offer({i}) -> {ok}", flush=True)
         if not ok:
             break
 
     client.shutdown()
 
+
 def main():
-    print("=== Demo A: 1 producer, 2 consumers ===")
-    p1 = mp.Process(target=producer)
-    c1 = mp.Process(target=consumer, args=("A",))
-    c2 = mp.Process(target=consumer, args=("B",))
+    clear_queue()
 
-    c1.start(); c2.start()
-    time.sleep(1)
-    p1.start()
+    producer_process = mp.Process(target=producer)
+    consumer_a = mp.Process(target=consumer, args=("A",))
+    consumer_b = mp.Process(target=consumer, args=("B",))
 
-    p1.join(); c1.join(); c2.join()
+    consumer_a.start()
+    consumer_b.start()
+    producer_process.start()
 
-    print("\n=== Demo B: behavior when queue fills and nobody reads ===")
-    fill_without_consumers()
+    producer_process.join()
+    consumer_a.join()
+    consumer_b.join()
+
+    clear_queue()
+    queue_full_demo()
+
 
 if __name__ == "__main__":
     mp.set_start_method("spawn", force=True)

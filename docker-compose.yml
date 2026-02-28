@@ -3,7 +3,7 @@ services:
     image: hazelcast/hazelcast:5.3.7
     container_name: hz1
     environment:
-      - HAZELCAST_CONFIG=/opt/hazelcast/config/hazelcast.yaml
+      HAZELCAST_CONFIG: /opt/hazelcast/config/hazelcast.yaml
     volumes:
       - ./hazelcast.yaml:/opt/hazelcast/config/hazelcast.yaml:ro
     ports:
@@ -13,7 +13,7 @@ services:
     image: hazelcast/hazelcast:5.3.7
     container_name: hz2
     environment:
-      - HAZELCAST_CONFIG=/opt/hazelcast/config/hazelcast.yaml
+      HAZELCAST_CONFIG: /opt/hazelcast/config/hazelcast.yaml
     volumes:
       - ./hazelcast.yaml:/opt/hazelcast/config/hazelcast.yaml:ro
     ports:
@@ -23,7 +23,7 @@ services:
     image: hazelcast/hazelcast:5.3.7
     container_name: hz3
     environment:
-      - HAZELCAST_CONFIG=/opt/hazelcast/config/hazelcast.yaml
+      HAZELCAST_CONFIG: /opt/hazelcast/config/hazelcast.yaml
     volumes:
       - ./hazelcast.yaml:/opt/hazelcast/config/hazelcast.yaml:ro
     ports:
@@ -33,11 +33,24 @@ services:
     image: hazelcast/management-center:5.3
     container_name: hz-mc
     environment:
-      - MC_DEFAULT_CLUSTER=dev
-      - MC_DEFAULT_CLUSTER_MEMBERS=hz1:5701,hz2:5701,hz3:5701
+      MC_DEFAULT_CLUSTER: dev
+      MC_DEFAULT_CLUSTER_MEMBERS: hz1:5701,hz2:5701,hz3:5701
     ports:
       - "8080:8080"
     depends_on:
       - hz1
       - hz2
       - hz3
+
+  pyclient:
+    build:
+      context: ./client
+    container_name: hz-pyclient
+    working_dir: /app
+    volumes:
+      - ./client:/app
+    depends_on:
+      - hz1
+      - hz2
+      - hz3
+    command: sleep infinity

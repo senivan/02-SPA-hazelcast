@@ -1,87 +1,90 @@
-import time
 import multiprocessing as mp
+import time
 import hazelcast
 
 MAP_NAME = "demo-map"
-KEY = "key"
-ITERS = 10_000
-CLIENTS = 3
+KEY = "counter"
+ITERS_PER_CLIENT = 10_000
+NUM_CLIENTS = 3
 
-def worker(mode: str, start_evt: mp.Event):
-    client = hazelcast.HazelcastClient(
+
+def make_client():
+    return hazelcast.HazelcastClient(
         cluster_name="dev",
-        cluster_members=["127.0.0.1:5:contentReference[oaicite:23]{index=23}.0.0.1:5703"],
+        cluster_members=["hz1:5701", "hz2:5701", "hz3:5701"],
     )
+
+
+def worker(mode: str, start_event: mp.Event):
+    client = make_client()
     m = client.get_map(MAP_NAME).blocking()
 
-    # Ensure key exists
-    m.put_if_absent(KEY, 0)
-
-    start_evt.wait()
+    start_event.wait()
 
     if mode == "nolock":
-        for _ in range(ITERS):
-            v = m.get(KEY)
-            m.put(KEY, v + 1)
+        for _ in range(ITERS_PER_CLIENT):
+            value = m.get(KEY)
+            m.put(KEY, value + 1)
 
     elif mode == "pessimistic":
-        for _ in range(ITERS):
+        for _ in range(ITERS_PER_CLIENT):
             m.lock(KEY)
             try:
-                v = m.get(KEY)
-                m.put(KEY, v + 1)
+                value = m.get(KEY)
+                m.put(KEY, value + 1)
             finally:
                 m.unlock(KEY)
 
     elif mode == "optimistic":
-        for _ in range(ITERS):
+        for _ in range(ITERS_PER_CLIENT):
             while True:
-                old = m.get(KEY)
-                new = old + 1
-                # CAS: only succeeds if value is still 'old'
-                if m.replace_if_same(KEY, old, new):
+                old_value = m.get(KEY)
+                new_value = old_value + 1
+                if m.replace_if_same(KEY, old_value, new_value):
                     break
+
     else:
-        raise ValueError("mode must be nolock/pessimistic/optimistic")
+        raise ValueError(f"Unknown mode: {mode}")
 
     client.shutdown()
 
+
 def run_mode(mode: str):
-    # reset key
-    client = hazelcast.HazelcastClient(
-        cluster_name="dev",
-        cluster_members=["127.0.0.1:5701", "127.0.0.1:5702", "127.0.0.1:5703"],
-    )
+    client = make_client()
     m = client.get_map(MAP_NAME).blocking()
     m.put(KEY, 0)
     client.shutdown()
 
-    start_evt = mp.Event()
-    procs = [mp.Process(target=worker, args=(mode, start_evt)) for _ in range(CLIENTS)]
+    start_event = mp.Event()
+    processes = [
+        mp.Process(target=worker, args=(mode, start_event))
+        for _ in range(NUM_CLIENTS)
+    ]
 
-    for p in procs:
-        p.start()
+    for process in processes:
+        process.start()
 
     t0 = time.perf_counter()
-    start_evt.set()
-    for p in procs:
-        p.join()
-    t1 = time.perf_counter()
+    start_event.set()
 
-    # read final value
-    client = hazelcast.HazelcastClient(
-        cluster_name="dev",
-        cluster_members=["127.0.0.1:5701", "127.0.0.1:5702", "127.0.0.1:5703"],
-    )
+    for process in processes:
+        process.join()
+
+    elapsed = time.perf_counter() - t0
+
+    client = make_client()
     m = client.get_map(MAP_NAME).blocking()
-    final_val = m.get(KEY)
+    final_value = m.get(KEY)
     client.shutdown()
 
-    print(f"[{mode}] final={final_val} expected={CLIENTS*ITERS} time_sec={t1-t0:.4f}")
+    expected = NUM_CLIENTS * ITERS_PER_CLIENT
+    print(f"{mode}: final={final_value}, expected={expected}, time={elapsed:.4f}s")
+
 
 def main():
     for mode in ("nolock", "pessimistic", "optimistic"):
         run_mode(mode)
+
 
 if __name__ == "__main__":
     mp.set_start_method("spawn", force=True)
